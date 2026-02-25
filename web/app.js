@@ -362,6 +362,22 @@
     if (errEl) errEl.style.display = 'none';
   }
 
+  function showNavDisabledToast(msg) {
+    let toast = document.querySelector('.nav-toast');
+    if (!toast) {
+      toast = document.createElement('div');
+      toast.className = 'nav-toast';
+      document.body.appendChild(toast);
+    }
+    toast.textContent = msg;
+    toast.style.display = 'block';
+    toast.style.opacity = '1';
+    setTimeout(() => {
+      toast.style.opacity = '0';
+      setTimeout(() => { toast.style.display = 'none'; }, 300);
+    }, 2500);
+  }
+
   // ---------------------------------------------------------------------------
   // Render Message List
   // ---------------------------------------------------------------------------
@@ -881,6 +897,15 @@
           $('helpOverlay').style.display = 'flex';
         });
       }
+    });
+
+    // Disabled nav buttons (Calendar/Contacts) — show feedback on click
+    document.querySelectorAll('.nav-disabled').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const name = btn.textContent.trim();
+        showNavDisabledToast(name + ' is not available in Sidedesk.');
+      });
     });
 
     // Help close button
