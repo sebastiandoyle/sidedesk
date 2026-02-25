@@ -1,15 +1,8 @@
-# sidedesk-agent
+# Sidedesk Agent v2
 
-Python bridge server that connects Claude Code (or any AI agent) to the Sidedesk iOS app via LiveKit. Provides HTTP endpoints for voice, desk cards, and notifications.
+Outlook 2003-themed AI assistant with voice calls and persistent messages. Combines a web UI (desktop) and iOS app (mobile) with LiveKit WebRTC voice and SQLite persistence.
 
-## Features
-
-- **Voice** — `say-and-listen`, `say`, `listen` via LiveKit RPC to iOS
-- **Desk cards** — Push structured cards (status, approval, info) to the app
-- **Incoming calls** — Send VoIP push to wake the iOS app and show CallKit call screen
-- **Text notifications** — Send push notifications, optionally wait for typed reply
-
-## Setup
+## Quick Start
 
 ```bash
 # Create virtual environment
@@ -25,63 +18,76 @@ cp .env.example .env
 # Edit .env with your LiveKit and APNs credentials
 
 # Run
-python server.py
-# or
-./start.sh
+./start.sh              # Start on :3100
+./start.sh --tunnel     # Start + cloudflared public URL
 ```
 
-## API Endpoints
+Open `http://localhost:3100` in a browser for the Outlook 2003 web UI.
 
-### Session
+## Features
 
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| `POST` | `/session/start` | Create LiveKit room, send VoIP push. Pass `{"skip_push": true}` to skip push |
-| `POST` | `/session/end` | Disconnect and clean up |
-| `GET` | `/session/status` | Check if session is active |
+- **Web UI** -- Outlook 2003-themed 3-column inbox (nav/messages/reading pane)
+- **Voice calls** -- Browser mic via LiveKit JS SDK, iOS via native LiveKit
+- **Persistent messages** -- SQLite storage, survives restarts
+- **Real-time push** -- WebSocket for web, RPC for iOS, APNs for push
+- **4 card types** -- Text, code, table, progress with XP styling
+- **Threading** -- Messages grouped into conversation threads
+- **Remote access** -- cloudflared tunnel for anywhere access
 
-### Voice
+## API
 
-| Method | Endpoint | Body | Description |
-|--------|----------|------|-------------|
-| `POST` | `/session/say-and-listen` | `{"message": "..."}` | Speak and wait for response |
-| `POST` | `/session/say` | `{"message": "..."}` | Speak without waiting |
-| `POST` | `/session/listen` | `{}` | Listen for speech |
+See `CLAUDE.md` for full API reference with curl examples.
 
-### Desk Cards
+### Key Endpoints
 
-| Method | Endpoint | Body | Description |
-|--------|----------|------|-------------|
-| `POST` | `/desk/push` | DeskCard JSON | Push a card |
-| `POST` | `/desk/update` | `{"id": "...", ...}` | Update a card |
-| `POST` | `/desk/clear` | `{"id": "..."}` or `{}` | Clear one or all cards |
-| `GET` | `/desk/cards` | | List current cards |
+| Endpoint | Description |
+|----------|-------------|
+| `GET /` | Web UI |
+| `GET /api/status` | Server status + unread count |
+| `GET /messages` | List messages (filter by status/read/thread) |
+| `PATCH /messages/{id}` | Mark read, archive, delete |
+| `POST /messages` | Send reply |
+| `POST /desk/push` | Push card (text/code/table/progress) |
+| `POST /desk/update` | Update existing card |
+| `POST /session/start` | Start voice call |
+| `POST /session/say-and-listen` | Speak + wait for response |
+| `POST /session/end` | End voice call |
+| `WS /ws` | Real-time WebSocket events |
 
-### Device
+## Architecture
 
-| Method | Endpoint | Body | Description |
-|--------|----------|------|-------------|
-| `POST` | `/register-device` | `{"device_token": "..."}` | Register APNs device token |
+```
+Browser / iOS App
+      |
+      v
+  FastAPI (:3100)
+  |    |    |
+  v    v    v
+SQLite  LiveKit  APNs
+(msgs)  (voice)  (push)
+```
 
 ## Environment Variables
 
-| Variable | Description |
-|----------|-------------|
-| `LIVEKIT_URL` | LiveKit Cloud WebSocket URL |
-| `LIVEKIT_API_KEY` | LiveKit API key |
-| `LIVEKIT_API_SECRET` | LiveKit API secret |
-| `APNS_KEY_ID` | APNs auth key ID |
-| `APNS_TEAM_ID` | Apple Developer Team ID |
-| `APNS_KEY_PATH` | Path to `.p8` APNs auth key |
-| `APNS_BUNDLE_ID` | iOS app bundle ID |
-| `APNS_USE_SANDBOX` | `true` for development, `false` for production |
-| `PORT` | Server port (default: 3100) |
+| Variable | Required | Description |
+|----------|----------|-------------|
+| `LIVEKIT_URL` | Yes | LiveKit server URL |
+| `LIVEKIT_API_KEY` | Yes | LiveKit API key |
+| `LIVEKIT_API_SECRET` | Yes | LiveKit API secret |
+| `PORT` | No | Server port (default: 3100) |
+| `APNS_KEY_ID` | No | APNs auth key ID |
+| `APNS_TEAM_ID` | No | Apple Developer Team ID |
+| `APNS_KEY_PATH` | No | Path to .p8 APNs auth key |
+| `APNS_BUNDLE_ID` | No | iOS app bundle ID |
 
 ## Key Files
 
 | File | Purpose |
 |------|---------|
-| `server.py` | FastAPI HTTP server |
-| `bridge.py` | LiveKit room management, RPC, session lifecycle |
-| `desk.py` | Desk card data model and state |
-| `notifications.py` | APNs push (VoIP + regular) with JWT auth |
+| `server.py` | FastAPI server, REST API, WebSocket |
+| `bridge.py` | LiveKit room management, RPC handlers |
+| `desk.py` | DeskCard model and in-memory state |
+| `storage.py` | SQLite persistence layer |
+| `notifications.py` | APNs push notifications |
+| `web/` | Outlook 2003 web app (HTML/CSS/JS) |
+| `tunnel.sh` | Cloudflared quick tunnel |
