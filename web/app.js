@@ -439,7 +439,7 @@
   // --- Type Renderers ---
 
   function renderTextBody(data) {
-    const message = data.message || '';
+    const message = data.body || data.message || '';
     // Convert newlines to paragraphs
     const paragraphs = message.split('\n\n');
     return paragraphs
@@ -533,7 +533,7 @@
   function renderProgressBody(data) {
     const steps = data.steps || [];
     const percent = data.percent || 0;
-    const current = data.current || 0;
+    const current = data.current != null ? data.current : steps.filter(s => typeof s === 'object' && s.status === 'done').length;
     const total = data.total || steps.length || 1;
     const message = data.message || '';
 
