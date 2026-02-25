@@ -404,7 +404,7 @@
       html +=
         '<div class="msg-row' + unreadClass + selectedClass + '" data-msg-id="' + esc(m.id) + '">' +
         '<div class="msg-col-imp"></div>' +
-        '<div class="msg-col-attach">' + (m.type === 'code' ? '&#128206;' : '') + '</div>' +
+        '<div class="msg-col-attach">' + (m.type === 'code' ? '<span class="xp-icon-attach"></span>' : '') + '</div>' +
         '<div class="msg-col-from">' + esc(m.sender) + '</div>' +
         '<div class="msg-col-subject" title="' + esc(m.title) + '">' + esc(m.title) + '</div>' +
         '<div class="msg-col-received">' + esc(time) + '</div>' +
@@ -436,6 +436,15 @@
     el.readingMeta.innerHTML =
       '<span class="reading-meta-label">From:</span> <span class="reading-from-link">' + esc(msg.sender) + '</span>' +
       ' &nbsp;&nbsp; <span class="reading-meta-label">Sent:</span> ' + esc(sentTime);
+
+    // Wire From: link to contact popup
+    const fromLink = el.readingMeta.querySelector('.reading-from-link');
+    if (fromLink) {
+      fromLink.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (!state.contactPopupVisible) toggleContactPopup();
+      });
+    }
 
     // Render body based on type
     const data = msg.data || {};
