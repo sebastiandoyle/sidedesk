@@ -1,5 +1,5 @@
 #!/bin/bash
-# start.sh — Launch Sidedesk Agent
+# start.sh — Launch Sidedesk Agent v2
 set -e
 
 cd "$(dirname "$0")"
@@ -18,5 +18,15 @@ if [ -d .venv ]; then
     source .venv/bin/activate
 fi
 
-echo "Starting Sidedesk Agent on port $PORT..."
+# --tunnel flag starts cloudflared in background
+if [ "$1" = "--tunnel" ]; then
+    echo "Starting cloudflared tunnel..."
+    cloudflared tunnel --url "http://localhost:$PORT" &
+    TUNNEL_PID=$!
+    trap "kill $TUNNEL_PID 2>/dev/null" EXIT
+    sleep 2
+fi
+
+echo "Starting Sidedesk Agent v2 on port $PORT..."
+echo "Web UI: http://localhost:$PORT"
 exec python3 server.py

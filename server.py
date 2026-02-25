@@ -1,49 +1,142 @@
-"""Sidedesk Agent — FastAPI server on :3100.
+"""Sidedesk Agent v2 — FastAPI server on :3100.
 
-Drop-in replacement for voice-channel. Same HTTP API surface,
-backed by LiveKit WebRTC instead of Twilio.
+Serves the web UI, REST API, and WebSocket for real-time updates.
+Backed by LiveKit WebRTC for voice, SQLite for message persistence.
 """
 
 from __future__ import annotations
 
+import asyncio
+import json
 import os
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from dotenv import load_dotenv
 
 load_dotenv()
 
-from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect, Query
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from bridge import SidedeskBridge
 from desk import DeskCard
+from storage import Storage
+
+
+# ---------------------------------------------------------------------------
+# WebSocket manager
+# ---------------------------------------------------------------------------
+
+class WSManager:
+    """Manages connected WebSocket clients for real-time push."""
+
+    def __init__(self) -> None:
+        self.clients: list[WebSocket] = []
+
+    async def connect(self, ws: WebSocket) -> None:
+        await ws.accept()
+        self.clients.append(ws)
+
+    def disconnect(self, ws: WebSocket) -> None:
+        if ws in self.clients:
+            self.clients.remove(ws)
+
+    async def broadcast(self, event: str, data: dict) -> None:
+        payload = json.dumps({"event": event, "data": data})
+        dead: list[WebSocket] = []
+        for ws in self.clients:
+            try:
+                await ws.send_text(payload)
+            except Exception:
+                dead.append(ws)
+        for ws in dead:
+            self.disconnect(ws)
+
+
+ws_manager = WSManager()
+storage = Storage()
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    print("[Sidedesk] Agent starting on port", os.getenv("PORT", "3100"))
+    storage.ensure_welcome()
+    print("[Sidedesk] Agent v2 starting on port", os.getenv("PORT", "3100"))
     yield
-    # Cleanup: end any active session
     if bridge.session:
         await bridge.end_session()
+    storage.close()
 
 
 app = FastAPI(title="Sidedesk Agent", lifespan=lifespan)
 bridge = SidedeskBridge()
 
+# Expose ws_manager and storage on bridge so it can broadcast
+bridge.ws_manager = ws_manager
+bridge.storage = storage
+
+# Static files — serve web app
+WEB_DIR = Path(__file__).parent / "web"
+if WEB_DIR.exists():
+    app.mount("/web", StaticFiles(directory=str(WEB_DIR)), name="web")
+
 
 # ---------------------------------------------------------------------------
-# Health / Status
+# Root — serve web UI
 # ---------------------------------------------------------------------------
 
 @app.get("/")
-async def root():
+async def root(request: Request):
+    index = WEB_DIR / "index.html"
+    if index.exists():
+        return FileResponse(str(index))
     return {
         "status": "ok",
         "service": "sidedesk-agent",
+        "version": "2.0",
         "session": bridge.get_status() if bridge.session else None,
     }
+
+
+@app.get("/api/status")
+async def api_status():
+    return {
+        "status": "ok",
+        "service": "sidedesk-agent",
+        "version": "2.0",
+        "session": bridge.get_status() if bridge.session else None,
+        "unread": storage.count_unread(),
+    }
+
+
+# ---------------------------------------------------------------------------
+# WebSocket endpoint
+# ---------------------------------------------------------------------------
+
+@app.websocket("/ws")
+async def websocket_endpoint(ws: WebSocket):
+    await ws_manager.connect(ws)
+    try:
+        # Send initial state
+        await ws.send_text(json.dumps({
+            "event": "connected",
+            "data": {
+                "session": bridge.get_status(),
+                "unread": storage.count_unread(),
+            },
+        }))
+        # Keep alive — listen for client messages
+        while True:
+            data = await ws.receive_text()
+            # Client can send pings or commands
+            msg = json.loads(data)
+            if msg.get("type") == "ping":
+                await ws.send_text(json.dumps({"event": "pong", "data": {}}))
+    except WebSocketDisconnect:
+        ws_manager.disconnect(ws)
+    except Exception:
+        ws_manager.disconnect(ws)
 
 
 # ---------------------------------------------------------------------------
@@ -61,6 +154,7 @@ async def session_start(request: Request):
     result = await bridge.start_session(skip_push=skip_push)
     if "error" in result:
         raise HTTPException(status_code=409 if "already" in result["error"].lower() else 500, detail=result["error"])
+    await ws_manager.broadcast("call.started", result)
     return result
 
 
@@ -68,7 +162,7 @@ async def session_start(request: Request):
 async def session_say_and_listen(request: Request):
     body = await request.json()
     message = body.get("message", "")
-    timeout = body.get("timeout", 45000) / 1000  # ms → seconds
+    timeout = body.get("timeout", 45000) / 1000
 
     if not message:
         raise HTTPException(status_code=400, detail="message is required")
@@ -117,6 +211,7 @@ async def session_end():
     result = await bridge.end_session()
     if "error" in result:
         raise HTTPException(status_code=400, detail=result["error"])
+    await ws_manager.broadcast("call.ended", result)
     return result
 
 
@@ -152,10 +247,6 @@ async def text_and_ask(request: Request):
         raise HTTPException(status_code=408, detail=str(e))
 
 
-# ---------------------------------------------------------------------------
-# Text reply (iOS app sends typed reply for text-and-ask)
-# ---------------------------------------------------------------------------
-
 @app.post("/text-reply")
 async def text_reply(request: Request):
     body = await request.json()
@@ -173,7 +264,7 @@ async def text_reply(request: Request):
 
 
 # ---------------------------------------------------------------------------
-# Desk card endpoints (NEW)
+# Desk card endpoints — now with persistence + WebSocket broadcast
 # ---------------------------------------------------------------------------
 
 @app.post("/desk/push")
@@ -185,8 +276,25 @@ async def desk_push(request: Request):
         raise HTTPException(status_code=400, detail="card is required")
 
     card = DeskCard.from_dict(card_data)
+
+    # Persist to SQLite
+    msg = storage.insert_message(
+        type=card.type.value,
+        title=card.title,
+        data=card.data,
+        sender=card_data.get("sender", "Sidedesk Agent"),
+        message_id=card.id,
+        thread_id=card_data.get("thread_id"),
+        thread_subject=card_data.get("thread_subject", card.title),
+    )
+
+    # Push to iOS via RPC
     await bridge.push_card(card)
-    return {"success": True, "card_id": card.id}
+
+    # Broadcast to web clients
+    await ws_manager.broadcast("message.new", msg.to_dict())
+
+    return {"success": True, "card_id": card.id, "message_id": msg.id}
 
 
 @app.post("/desk/update")
@@ -201,6 +309,14 @@ async def desk_update(request: Request):
     card = await bridge.update_card(card_id, updates)
     if not card:
         raise HTTPException(status_code=404, detail="Card not found")
+
+    # Update in SQLite
+    msg = storage.update_message(card_id, **updates)
+
+    # Broadcast to web clients
+    if msg:
+        await ws_manager.broadcast("message.updated", msg.to_dict())
+
     return {"success": True}
 
 
@@ -209,12 +325,129 @@ async def desk_clear(request: Request):
     body = await request.json()
     card_id = body.get("id")
     await bridge.clear_cards(card_id)
+
+    # Soft delete in SQLite
+    if card_id:
+        storage.update_message(card_id, status="deleted")
+        await ws_manager.broadcast("message.deleted", {"id": card_id})
+    else:
+        # Mark all as deleted
+        for msg in storage.list_messages(status="inbox"):
+            storage.update_message(msg.id, status="deleted")
+        await ws_manager.broadcast("message.deleted", {"all": True})
+
     return {"success": True}
 
 
 @app.get("/desk/cards")
 async def desk_cards():
     return {"cards": bridge.desk.to_list()}
+
+
+# ---------------------------------------------------------------------------
+# Message API (v2 — REST for web app)
+# ---------------------------------------------------------------------------
+
+@app.get("/messages")
+async def list_messages(
+    status: str | None = Query(None),
+    read: bool | None = Query(None),
+    thread_id: str | None = Query(None),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+):
+    messages = storage.list_messages(
+        status=status, read=read, thread_id=thread_id, limit=limit, offset=offset
+    )
+    return {"messages": [m.to_dict() for m in messages], "count": len(messages)}
+
+
+@app.get("/messages/{message_id}")
+async def get_message(message_id: str):
+    msg = storage.get_message(message_id)
+    if not msg:
+        raise HTTPException(status_code=404, detail="Message not found")
+    replies = storage.get_replies(message_id)
+    return {"message": msg.to_dict(), "replies": [r.to_dict() for r in replies]}
+
+
+@app.patch("/messages/{message_id}")
+async def patch_message(message_id: str, request: Request):
+    body = await request.json()
+    allowed = {"read", "status"}
+    updates = {k: v for k, v in body.items() if k in allowed}
+
+    if not updates:
+        raise HTTPException(status_code=400, detail="No valid fields to update")
+
+    msg = storage.update_message(message_id, **updates)
+    if not msg:
+        raise HTTPException(status_code=404, detail="Message not found")
+
+    await ws_manager.broadcast("message.updated", msg.to_dict())
+    return {"message": msg.to_dict()}
+
+
+@app.post("/messages")
+async def create_message(request: Request):
+    """Store a user-sent reply."""
+    body = await request.json()
+    text = body.get("text", "")
+    reply_to = body.get("reply_to")
+
+    if not text:
+        raise HTTPException(status_code=400, detail="text is required")
+
+    # If replying to a message, store as reply and as a new message
+    thread_id = None
+    if reply_to:
+        parent = storage.get_message(reply_to)
+        if parent:
+            thread_id = parent.thread_id
+            storage.insert_reply(reply_to, text)
+
+    msg = storage.insert_message(
+        type="text",
+        title="Reply",
+        data={"message": text},
+        sender="You",
+        status="sent",
+        thread_id=thread_id,
+    )
+
+    await ws_manager.broadcast("message.new", msg.to_dict())
+
+    # If bridge has an active session, forward the reply
+    if bridge.session and bridge._get_user_identity():
+        try:
+            await bridge.session.room.local_participant.perform_rpc(
+                destination_identity=bridge._get_user_identity(),
+                method="sidedesk.user_reply",
+                payload=json.dumps({"text": text, "reply_to": reply_to}),
+                response_timeout=5.0,
+            )
+        except Exception:
+            pass
+
+    return {"message": msg.to_dict()}
+
+
+# ---------------------------------------------------------------------------
+# Threads API
+# ---------------------------------------------------------------------------
+
+@app.get("/threads")
+async def list_threads():
+    threads = storage.list_threads()
+    result = []
+    for t in threads:
+        msgs = storage.list_messages(thread_id=t.id, limit=1)
+        result.append({
+            **t.to_dict(),
+            "latest_message": msgs[0].to_dict() if msgs else None,
+            "message_count": len(storage.list_messages(thread_id=t.id, limit=100)),
+        })
+    return {"threads": result}
 
 
 # ---------------------------------------------------------------------------

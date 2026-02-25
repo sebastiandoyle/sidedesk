@@ -45,6 +45,10 @@ class SidedeskBridge:
         # Pending text-and-ask responses
         self._pending_text_replies: dict[str, asyncio.Future] = {}
 
+        # v2: set by server.py after init
+        self.ws_manager = None
+        self.storage = None
+
     # -- Device token management (set by iOS app via registration) --
 
     def set_device_token(self, token: str) -> None:
