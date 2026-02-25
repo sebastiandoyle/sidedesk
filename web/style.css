@@ -241,3 +241,92 @@ body{font-family:Tahoma,Geneva,Verdana,sans-serif;font-size:11px;color:#000;back
 .status-bar .online{color:#008000}
 .status-bar .offline{color:#CC0000}
 .status-bar .connecting{color:#FF8C00}
+
+/* === Round 1 UX Fixes === */
+
+/* Fix 1: Remove alternating row stripes (not XP authentic) */
+.msg-row:nth-child(even){background:transparent}
+
+/* Fix 2: Stronger unread styling — blue left border + background */
+.msg-row.unread{font-weight:bold;border-left:3px solid #316AC5;background:#F0F4FA}
+.msg-row.unread.selected{border-left:3px solid #FFF}
+
+/* Fix 3: Remove box-shadow from contact popup (XP uses embossed borders) */
+.contact-popup{box-shadow:none}
+
+/* Fix 4: Window button border-radius to 0px (XP is sharp) */
+.xp-btn-min,.xp-btn-max,.xp-btn-close{border-radius:0}
+
+/* Fix 5: Code highlight yellow — softer XP reference */
+.code-line.hl{background:#FFFFC0}
+
+/* Fix 6: Progress bar segment — less vivid green */
+.xp-progress-segment{background:linear-gradient(180deg,#47D147,#2EB82E,#008000)}
+
+/* Fix 7: Disabled nav buttons */
+.nav-disabled{opacity:0.5;cursor:default}
+.nav-disabled:hover{background:linear-gradient(180deg,#ECE9D8,#D6CEA8)}
+
+/* Fix 8: Toolbar call button highlight */
+.xp-tb-btn.phone-hl{background:#316AC5;color:#FFF;border:1px solid #0A246A}
+.xp-tb-btn.phone-hl:hover{background:#3A8DD1;border:1px solid #0A246A}
+
+/* Fix 9: Help dialog */
+.help-overlay{position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.3);z-index:500;display:flex;align-items:center;justify-content:center}
+.help-dialog{width:380px;background:#ECE9D8;border:2px solid #0A246A}
+.help-dialog-titlebar{background:linear-gradient(180deg,#0A246A 0%,#3A6EA5 45%,#0A246A 100%);color:#FFF;font-weight:bold;font-size:11px;padding:4px 8px;display:flex;align-items:center;justify-content:space-between}
+.help-close-btn{background:linear-gradient(180deg,#E08040,#C53A1A);color:#FFF;border:1px solid rgba(255,255,255,.4);width:18px;height:18px;font-size:9px;font-weight:bold;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0;border-radius:0}
+.help-close-btn:hover{background:linear-gradient(180deg,#FF9050,#E05030)}
+.help-dialog-body{padding:12px 16px;font-size:11px;line-height:1.6}
+.help-dialog-body p{margin-bottom:8px}
+.help-dialog-body ul{margin:4px 0 8px 20px}
+.help-dialog-body li{margin-bottom:4px}
+
+/* Fix 10: XP-style CSS icons (replacing emoji) */
+.xp-icon-new::before{content:'';display:inline-block;width:14px;height:11px;border:1.5px solid #DAA520;border-radius:0;background:#FFFFC0;position:relative}
+.xp-icon-new::after{content:'';position:absolute;top:3px;left:2px;width:0;height:0;border-left:5px solid transparent;border-right:5px solid transparent;border-top:4px solid #DAA520}
+/* Simplified: use text-based icons that look like XP */
+.xp-icon-new{font-style:normal;font-size:12px;color:#DAA520}
+.xp-icon-new::before{content:'\2709';font-size:14px}
+.xp-icon-new::after{content:none}
+.xp-icon-reply{font-style:normal}
+.xp-icon-reply::before{content:'\21A9';font-size:14px;color:#316AC5}
+.xp-icon-replyall{font-style:normal}
+.xp-icon-replyall::before{content:'\21A9';font-size:14px;color:#316AC5}
+.xp-icon-forward{font-style:normal}
+.xp-icon-forward::before{content:'\21AA';font-size:14px;color:#316AC5}
+.xp-icon-sendrecv{font-style:normal}
+.xp-icon-sendrecv::before{content:'\21C4';font-size:14px;color:#008000}
+.xp-icon-find{font-style:normal}
+.xp-icon-find::before{content:'\26B2';font-size:12px;color:#316AC5}
+.xp-icon-delete{font-style:normal}
+.xp-icon-delete::before{content:'\2717';font-size:14px;color:#CC0000}
+.xp-icon-phone{font-style:normal}
+.xp-icon-phone::before{content:'\260E';font-size:14px;color:#FFF}
+.xp-icon-attach{font-style:normal;font-size:10px}
+.xp-icon-attach::before{content:'\1F4CE';font-size:10px}
+
+/* Folder icons */
+.xp-folder-inbox{font-style:normal}
+.xp-folder-inbox::before{content:'\2709';font-size:12px}
+.xp-folder-sent{font-style:normal}
+.xp-folder-sent::before{content:'\2709';font-size:12px}
+.xp-folder-deleted{font-style:normal}
+.xp-folder-deleted::before{content:'\2717';font-size:12px;color:#CC0000}
+
+/* Nav bottom icons */
+.xp-icon-mail{font-style:normal}
+.xp-icon-mail::before{content:'\2709';font-size:14px}
+.xp-icon-calendar{font-style:normal}
+.xp-icon-calendar::before{content:'17';font-size:10px;font-weight:bold;border:1px solid #666;padding:0 2px}
+.xp-icon-contacts{font-style:normal}
+.xp-icon-contacts::before{content:'\263A';font-size:14px}
+
+/* Fix 11: Reading body font size — slightly smaller for density */
+.reading-body{font-size:12px}
+
+/* Fix 12: Send error feedback */
+.reply-error{color:#CC0000;font-size:10px;font-weight:bold;margin-top:2px;display:none}
+
+/* Fix 13: Subject tooltip on hover */
+.msg-row .msg-col-subject{position:relative}

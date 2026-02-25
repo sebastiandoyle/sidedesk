@@ -329,14 +329,37 @@
 
   async function sendReply() {
     const text = el.replyTextarea.value.trim();
-    if (!text || !state.selectedMessageId) return;
+    if (!text) {
+      showReplyError('Please type a message before sending.');
+      return;
+    }
+    if (!state.selectedMessageId) return;
 
     try {
       await api('POST', '/messages', { text: text, reply_to: state.selectedMessageId });
       el.replyTextarea.value = '';
+      hideReplyError();
     } catch (e) {
       console.error('Failed to send reply', e);
+      showReplyError('Message not sent. Check your connection.');
     }
+  }
+
+  function showReplyError(msg) {
+    let errEl = document.querySelector('.reply-error');
+    if (!errEl) {
+      errEl = document.createElement('div');
+      errEl.className = 'reply-error';
+      el.btnSend.parentElement.appendChild(errEl);
+    }
+    errEl.textContent = msg;
+    errEl.style.display = 'block';
+    setTimeout(() => { errEl.style.display = 'none'; }, 5000);
+  }
+
+  function hideReplyError() {
+    const errEl = document.querySelector('.reply-error');
+    if (errEl) errEl.style.display = 'none';
   }
 
   // ---------------------------------------------------------------------------
@@ -367,7 +390,7 @@
         '<div class="msg-col-imp"></div>' +
         '<div class="msg-col-attach">' + (m.type === 'code' ? '&#128206;' : '') + '</div>' +
         '<div class="msg-col-from">' + esc(m.sender) + '</div>' +
-        '<div class="msg-col-subject">' + esc(m.title) + '</div>' +
+        '<div class="msg-col-subject" title="' + esc(m.title) + '">' + esc(m.title) + '</div>' +
         '<div class="msg-col-received">' + esc(time) + '</div>' +
         '</div>';
     }
@@ -454,7 +477,8 @@
     const code = data.code || data.message || '';
     const highlightLines = data.highlight || [];
     const filename = data.filename || 'document';
-    const lang = data.language || '';
+    const rawLang = data.language || '';
+    const lang = rawLang.toLowerCase() === 'markdown' ? 'Document' : rawLang;
 
     const lines = code.split('\n');
     let linesHtml = '';
@@ -492,7 +516,7 @@
   }
 
   function renderTableBody(data) {
-    const headers = data.headers || [];
+    const headers = data.headers || data.columns || [];
     const rows = data.rows || [];
 
     if (headers.length === 0 && rows.length === 0) {
@@ -599,7 +623,7 @@
   function updateUnreadCount() {
     const unread = state.messages.filter((m) => !m.read && m.status === 'inbox').length;
     updateUnreadBadge(unread);
-    el.statusUnread.textContent = unread > 0 ? unread + ' unread' : '';
+    el.statusUnread.textContent = unread > 0 ? unread + ' unread' : 'All messages read';
   }
 
   function updateAgentUI() {
@@ -840,6 +864,40 @@
     $('btnDelete').addEventListener('click', () => {
       deleteSelected();
     });
+
+    // Toolbar Call button
+    if ($('btnToolbarCall')) {
+      $('btnToolbarCall').addEventListener('click', () => {
+        if (typeof window.sidedeskCall !== 'undefined') {
+          window.sidedeskCall.startCall();
+        }
+      });
+    }
+
+    // Help menu item
+    document.querySelectorAll('.xp-menu-item').forEach((item) => {
+      if (item.textContent.includes('Help')) {
+        item.addEventListener('click', () => {
+          $('helpOverlay').style.display = 'flex';
+        });
+      }
+    });
+
+    // Help close button
+    if ($('helpCloseBtn')) {
+      $('helpCloseBtn').addEventListener('click', () => {
+        $('helpOverlay').style.display = 'none';
+      });
+    }
+
+    // Help overlay close on outside click
+    if ($('helpOverlay')) {
+      $('helpOverlay').addEventListener('click', (e) => {
+        if (e.target === $('helpOverlay')) {
+          $('helpOverlay').style.display = 'none';
+        }
+      });
+    }
 
     $('btnSearchClose').addEventListener('click', () => {
       toggleSearch();

@@ -34,16 +34,18 @@
 
   <!-- Toolbar -->
   <div class="xp-toolbar">
-    <button class="xp-tb-btn" id="btnNew" title="New Message"><span class="xp-tb-icon">&#9993;</span> New</button>
+    <button class="xp-tb-btn" id="btnNew" title="New Message"><span class="xp-tb-icon xp-icon-new"></span> New</button>
     <div class="xp-tb-sep"></div>
-    <button class="xp-tb-btn" id="btnReply" title="Reply"><span class="xp-tb-icon">&#8631;</span> Reply</button>
-    <button class="xp-tb-btn" id="btnReplyAll" title="Reply All"><span class="xp-tb-icon">&#8631;</span> Reply All</button>
-    <button class="xp-tb-btn" id="btnForward" title="Forward"><span class="xp-tb-icon">&#8618;</span> Forward</button>
+    <button class="xp-tb-btn" id="btnReply" title="Reply"><span class="xp-tb-icon xp-icon-reply"></span> Reply</button>
+    <button class="xp-tb-btn" id="btnReplyAll" title="Reply All"><span class="xp-tb-icon xp-icon-replyall"></span> Reply All</button>
+    <button class="xp-tb-btn" id="btnForward" title="Forward"><span class="xp-tb-icon xp-icon-forward"></span> Forward</button>
     <div class="xp-tb-sep"></div>
-    <button class="xp-tb-btn" id="btnSendRecv" title="Send/Receive"><span class="xp-tb-icon">&#128438;</span> Send/Receive</button>
+    <button class="xp-tb-btn" id="btnSendRecv" title="Send/Receive"><span class="xp-tb-icon xp-icon-sendrecv"></span> Send/Receive</button>
     <div class="xp-tb-sep"></div>
-    <button class="xp-tb-btn" id="btnFind" title="Find"><span class="xp-tb-icon">&#128270;</span> Find</button>
-    <button class="xp-tb-btn" id="btnDelete" title="Delete"><span class="xp-tb-icon">&#128465;</span> Delete</button>
+    <button class="xp-tb-btn" id="btnFind" title="Find"><span class="xp-tb-icon xp-icon-find"></span> Find</button>
+    <button class="xp-tb-btn" id="btnDelete" title="Delete"><span class="xp-tb-icon xp-icon-delete"></span> Delete</button>
+    <div class="xp-tb-sep"></div>
+    <button class="xp-tb-btn phone-hl" id="btnToolbarCall" title="Call Sidedesk Agent"><span class="xp-tb-icon xp-icon-phone"></span> Call</button>
   </div>
 
   <!-- Search Bar (hidden by default) -->
@@ -74,14 +76,14 @@
       <div class="nav-section-hdr"><span class="arr">&#9660;</span> Mail</div>
       <div class="nav-folder-list" id="navFolders">
         <div class="nav-folder selected" data-folder="inbox">
-          <span class="nav-folder-icon">&#128229;</span> Inbox
+          <span class="nav-folder-icon xp-folder-inbox"></span> Inbox
           <span class="nav-badge" id="inboxBadge" style="display:none">0</span>
         </div>
         <div class="nav-folder" data-folder="sent">
-          <span class="nav-folder-icon">&#128228;</span> Sent Items
+          <span class="nav-folder-icon xp-folder-sent"></span> Sent Items
         </div>
         <div class="nav-folder" data-folder="deleted">
-          <span class="nav-folder-icon">&#128465;</span> Deleted Items
+          <span class="nav-folder-icon xp-folder-deleted"></span> Deleted Items
         </div>
       </div>
       <div class="nav-sep"></div>
@@ -94,9 +96,9 @@
         </div>
       </div>
       <div class="nav-bottom">
-        <div class="nav-bottom-btn active-nav"><span class="nav-bottom-icon">&#9993;</span> Mail</div>
-        <div class="nav-bottom-btn"><span class="nav-bottom-icon">&#128197;</span> Calendar</div>
-        <div class="nav-bottom-btn"><span class="nav-bottom-icon">&#128101;</span> Contacts</div>
+        <div class="nav-bottom-btn active-nav"><span class="nav-bottom-icon xp-icon-mail"></span> Mail</div>
+        <div class="nav-bottom-btn nav-disabled" title="Calendar is not available in Sidedesk"><span class="nav-bottom-icon xp-icon-calendar"></span> Calendar</div>
+        <div class="nav-bottom-btn nav-disabled" title="Contacts is not available in Sidedesk"><span class="nav-bottom-icon xp-icon-contacts"></span> Contacts</div>
       </div>
     </div>
 
@@ -105,7 +107,7 @@
       <div class="msg-list-header" id="msgListHeader">Arranged By: Date &nbsp;&#9660;</div>
       <div class="msg-col-headers">
         <div class="msg-col msg-col-imp">!</div>
-        <div class="msg-col msg-col-attach">&#128206;</div>
+        <div class="msg-col msg-col-attach"><span class="xp-icon-attach"></span></div>
         <div class="msg-col msg-col-from">From <span class="sort-arrow">&#9660;</span></div>
         <div class="msg-col msg-col-subject">Subject</div>
         <div class="msg-col msg-col-received">Received <span class="sort-arrow">&#9660;</span></div>
@@ -138,7 +140,7 @@
 
   <!-- Contact Card Popup (hidden) -->
   <div class="contact-popup" id="contactPopup" style="display:none">
-    <div class="contact-popup-header">&#128101; Sidedesk Agent -- Contact Card</div>
+    <div class="contact-popup-header"><span class="xp-icon-contacts" style="margin-right:4px"></span> Sidedesk Agent -- Contact Card</div>
     <div class="contact-popup-body">
       <div class="cp-row">
         <div class="cp-avatar" style="background:#316AC5">SA</div>
@@ -154,6 +156,27 @@
       <div class="cp-actions">
         <button class="cp-action-btn phone-hl" id="cpCallBtn">&#9742; Voice Call</button>
         <button class="cp-action-btn" id="cpMsgBtn">&#9993; Send Message</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Help Dialog (hidden) -->
+  <div class="help-overlay" id="helpOverlay" style="display:none">
+    <div class="help-dialog">
+      <div class="help-dialog-titlebar">
+        <span>About Sidedesk</span>
+        <button class="help-close-btn" id="helpCloseBtn">X</button>
+      </div>
+      <div class="help-dialog-body">
+        <p><strong>Sidedesk</strong> is your personal AI assistant inbox.</p>
+        <p>Messages from your assistant appear here, just like emails. You can:</p>
+        <ul>
+          <li>Read messages by clicking them in the list</li>
+          <li>Reply by typing in the box below each message</li>
+          <li>Start a voice call by clicking <strong>Call</strong> in the toolbar</li>
+          <li>Check if the agent is online in the left panel</li>
+        </ul>
+        <p>Old messages are saved and available any time, even when the assistant is not running.</p>
       </div>
     </div>
   </div>
