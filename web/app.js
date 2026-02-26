@@ -18,6 +18,7 @@
     wsConnected: false,
     searchQuery: '',
     contactPopupVisible: false,
+    replyAttachments: [], // [{id, filename, size, mime_type}]
   };
 
   let ws = null;
@@ -62,6 +63,9 @@
     navFolders: $('navFolders'),
     msgListHeader: $('msgListHeader'),
     readingPane: $('readingPane'),
+    btnAttach: $('btnAttach'),
+    replyFileInput: $('replyFileInput'),
+    replyAttachChips: $('replyAttachChips'),
   };
 
   // ---------------------------------------------------------------------------
@@ -91,6 +95,12 @@
     const m = Math.floor(seconds / 60).toString().padStart(2, '0');
     const s = (seconds % 60).toString().padStart(2, '0');
     return m + ':' + s;
+  }
+
+  function formatFileSize(bytes) {
+    if (bytes < 1024) return bytes + ' B';
+    if (bytes < 1024 * 1024) return Math.round(bytes / 1024) + ' KB';
+    return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
   }
 
   // ---------------------------------------------------------------------------
@@ -335,10 +345,26 @@
     }
     if (!state.selectedMessageId) return;
 
+    var payload = { text: text, reply_to: state.selectedMessageId };
+    if (state.replyAttachments.length > 0) {
+      payload.attachment_ids = state.replyAttachments.map(function (a) { return a.id; });
+    }
+
     try {
-      await api('POST', '/messages', { text: text, reply_to: state.selectedMessageId });
+      await api('POST', '/messages', payload);
       el.replyTextarea.value = '';
+      clearReplyAttachments();
       hideReplyError();
+
+      // If replying to a text-and-ask message, resolve the pending future
+      var selectedMsg = state.messages.find(function (m) { return m.id === state.selectedMessageId; });
+      if (selectedMsg && selectedMsg.data && selectedMsg.data.reply_id) {
+        try {
+          await api('POST', '/text-reply', { id: selectedMsg.data.reply_id, text: text });
+        } catch (e2) {
+          console.warn('text-reply routing failed (may have timed out):', e2);
+        }
+      }
     } catch (e) {
       console.error('Failed to send reply', e);
       showReplyError('Message not sent. Check your connection.');
@@ -360,6 +386,68 @@
   function hideReplyError() {
     const errEl = document.querySelector('.reply-error');
     if (errEl) errEl.style.display = 'none';
+  }
+
+  // ---------------------------------------------------------------------------
+  // Reply Attachments
+  // ---------------------------------------------------------------------------
+
+  async function uploadReplyFiles(files) {
+    if (!files || files.length === 0) return;
+    var formData = new FormData();
+    for (var i = 0; i < files.length; i++) {
+      formData.append('file' + i, files[i]);
+    }
+    try {
+      var res = await fetch('/attachments', { method: 'POST', body: formData });
+      if (!res.ok) throw new Error(res.statusText);
+      var data = await res.json();
+      if (data.files) {
+        for (var j = 0; j < data.files.length; j++) {
+          state.replyAttachments.push(data.files[j]);
+        }
+        renderReplyAttachChips();
+      }
+    } catch (e) {
+      console.error('Failed to upload files', e);
+      showReplyError('File upload failed. Try again.');
+    }
+  }
+
+  function renderReplyAttachChips() {
+    if (state.replyAttachments.length === 0) {
+      el.replyAttachChips.style.display = 'none';
+      el.replyAttachChips.innerHTML = '';
+      return;
+    }
+    el.replyAttachChips.style.display = 'flex';
+    var html = '';
+    for (var i = 0; i < state.replyAttachments.length; i++) {
+      var att = state.replyAttachments[i];
+      html += '<span class="reply-attach-chip" data-attach-idx="' + i + '">' +
+        '<span class="reply-attach-chip-name">' + esc(att.filename) + '</span> ' +
+        '<span class="reply-attach-chip-size">(' + formatFileSize(att.size) + ')</span>' +
+        '<span class="reply-attach-chip-remove" data-attach-idx="' + i + '">&times;</span>' +
+        '</span>';
+    }
+    el.replyAttachChips.innerHTML = html;
+    // Bind remove handlers
+    el.replyAttachChips.querySelectorAll('.reply-attach-chip-remove').forEach(function (btn) {
+      btn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        var idx = parseInt(btn.getAttribute('data-attach-idx'), 10);
+        state.replyAttachments.splice(idx, 1);
+        renderReplyAttachChips();
+      });
+    });
+  }
+
+  function clearReplyAttachments() {
+    state.replyAttachments = [];
+    if (el.replyAttachChips) {
+      el.replyAttachChips.style.display = 'none';
+      el.replyAttachChips.innerHTML = '';
+    }
   }
 
   function showNavDisabledToast(msg) {
@@ -401,10 +489,11 @@
       const unreadClass = !m.read ? ' unread' : '';
       const time = formatTime(m.created_at);
 
+      var hasAttach = (m.data && m.data.attachments && m.data.attachments.length > 0) || m.type === 'code';
       html +=
         '<div class="msg-row' + unreadClass + selectedClass + '" data-msg-id="' + esc(m.id) + '">' +
         '<div class="msg-col-imp"></div>' +
-        '<div class="msg-col-attach">' + (m.type === 'code' ? '<span class="xp-icon-attach"></span>' : '') + '</div>' +
+        '<div class="msg-col-attach">' + (hasAttach ? '<span class="xp-icon-attach"></span>' : '') + '</div>' +
         '<div class="msg-col-from">' + esc(m.sender) + '</div>' +
         '<div class="msg-col-subject" title="' + esc(m.title) + '">' + esc(m.title) + '</div>' +
         '<div class="msg-col-received">' + esc(time) + '</div>' +
@@ -446,25 +535,52 @@
       });
     }
 
-    // Render body based on type
+    // Render attachment bar if attachments exist
+    var existingBar = document.querySelector('.attachment-bar');
+    if (existingBar) existingBar.remove();
     const data = msg.data || {};
+    if (data.attachments && data.attachments.length > 0) {
+      var barHtml = '<div class="attachment-bar"><span class="attachment-bar-label">Attachments:</span>';
+      for (var ai = 0; ai < data.attachments.length; ai++) {
+        var att = data.attachments[ai];
+        var attUrl = '/attachments/' + esc(att.id) + '/' + encodeURIComponent(att.filename);
+        barHtml += '<a class="attachment-item" href="' + attUrl + '" target="_blank">' +
+          '<span class="attachment-item-name">' + esc(att.filename) + '</span> ' +
+          '<span class="attachment-item-size">(' + formatFileSize(att.size) + ')</span>' +
+          '</a>';
+      }
+      barHtml += '</div>';
+      el.readingHeader.insertAdjacentHTML('afterend', barHtml);
+    }
+
+    // Render body based on type
     let bodyHtml = '';
 
-    switch (msg.type) {
-      case 'text':
-        bodyHtml = renderTextBody(data);
-        break;
-      case 'code':
-        bodyHtml = renderCodeBody(data);
-        break;
-      case 'table':
-        bodyHtml = renderTableBody(data);
-        break;
-      case 'progress':
-        bodyHtml = renderProgressBody(data);
-        break;
-      default:
-        bodyHtml = renderTextBody(data);
+    // Rich email with sections — mixed content in a single email
+    if (data.sections && Array.isArray(data.sections)) {
+      bodyHtml = renderSections(data.sections);
+    } else {
+      switch (msg.type) {
+        case 'text':
+          bodyHtml = renderTextBody(data);
+          break;
+        case 'code':
+          bodyHtml = renderCodeBody(data);
+          break;
+        case 'table':
+          bodyHtml = renderTableBody(data);
+          break;
+        case 'progress':
+          bodyHtml = renderProgressBody(data);
+          break;
+        default:
+          bodyHtml = renderTextBody(data);
+      }
+    }
+
+    // If this message is a text-and-ask waiting for reply, show indicator
+    if (data.reply_id) {
+      bodyHtml += '<div class="reply-requested-bar">This message is waiting for your reply</div>';
     }
 
     el.readingBody.innerHTML = bodyHtml;
@@ -473,14 +589,22 @@
     el.inlineReply.style.display = 'block';
     el.replyLabel.textContent = 'Reply to ' + (msg.sender || 'Agent') + ':';
 
+    // Auto-focus reply textarea for text-and-ask messages
+    if (data.reply_id) {
+      setTimeout(function () { el.replyTextarea.focus(); }, 100);
+    }
+
     // Update titlebar
     el.titlebarText.textContent = 'Sidedesk - ' + (msg.title || 'Inbox');
   }
 
   function clearReadingPane() {
     el.readingHeader.style.display = 'none';
+    var existingBar = document.querySelector('.attachment-bar');
+    if (existingBar) existingBar.remove();
     el.readingBody.innerHTML = '<p style="color:#666;text-align:center;margin-top:40px">Select a message to read</p>';
     el.inlineReply.style.display = 'none';
+    clearReplyAttachments();
     el.titlebarText.textContent = 'Sidedesk - ' + folderLabel(state.currentFolder);
   }
 
@@ -576,6 +700,41 @@
       html += '</tr>';
     }
     html += '</tbody></table></div>';
+    return html;
+  }
+
+  function renderSections(sections) {
+    var html = '';
+    for (var i = 0; i < sections.length; i++) {
+      var s = sections[i];
+      var stype = s.type || 'text';
+      switch (stype) {
+        case 'text':
+          html += renderTextBody({ body: s.content || s.body || '' });
+          break;
+        case 'heading':
+          var level = s.level || 2;
+          html += '<h' + level + ' style="margin:12px 0 6px;font-family:Tahoma,sans-serif;color:#0A246A">' + esc(s.content || '') + '</h' + level + '>';
+          break;
+        case 'table':
+          html += renderTableBody({ columns: s.columns || s.headers || [], rows: s.rows || [] });
+          break;
+        case 'code':
+          html += renderCodeBody({ code: s.content || s.code || '', language: s.language || '', filename: s.filename || '' });
+          break;
+        case 'image':
+          html += '<div style="margin:8px 0"><img src="' + esc(s.url || s.src || '') + '" alt="' + esc(s.alt || '') + '" style="max-width:100%;border:1px solid #ACA899"></div>';
+          break;
+        case 'divider':
+          html += '<hr style="border:none;border-top:1px solid #ACA899;margin:12px 0">';
+          break;
+        case 'progress':
+          html += renderProgressBody(s);
+          break;
+        default:
+          html += renderTextBody({ body: s.content || '' });
+      }
+    }
     return html;
   }
 
@@ -951,6 +1110,19 @@
       if (e.ctrlKey && e.key === 'Enter') {
         e.preventDefault();
         sendReply();
+      }
+    });
+
+    // Attach button -> trigger file input
+    el.btnAttach.addEventListener('click', () => {
+      el.replyFileInput.click();
+    });
+
+    // File input change -> upload files
+    el.replyFileInput.addEventListener('change', () => {
+      if (el.replyFileInput.files.length > 0) {
+        uploadReplyFiles(el.replyFileInput.files);
+        el.replyFileInput.value = '';
       }
     });
 

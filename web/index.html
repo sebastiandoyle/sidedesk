@@ -128,9 +128,14 @@
       </div>
       <div class="inline-reply" id="inlineReply" style="display:none">
         <div class="reply-label" id="replyLabel">Reply:</div>
+        <div class="reply-attach-chips" id="replyAttachChips" style="display:none"></div>
         <textarea class="reply-textarea" id="replyTextarea" placeholder="Type your reply..."></textarea>
+        <input type="file" id="replyFileInput" multiple style="display:none">
         <div class="reply-footer">
-          <button class="reply-send-btn" id="btnSend">Send</button>
+          <div class="reply-footer-left">
+            <button class="reply-send-btn" id="btnSend">Send</button>
+            <button class="reply-attach-btn" id="btnAttach"><span class="xp-icon-attach"></span> Attach</button>
+          </div>
           <span style="font-size:10px;color:#666">Press Ctrl+Enter to send</span>
         </div>
       </div>

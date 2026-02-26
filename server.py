@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import mimetypes
 import os
+import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -16,7 +18,7 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect, Query
+from fastapi import FastAPI, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect, Query
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -80,6 +82,53 @@ bridge.storage = storage
 WEB_DIR = Path(__file__).parent / "web"
 if WEB_DIR.exists():
     app.mount("/web", StaticFiles(directory=str(WEB_DIR)), name="web")
+
+# Attachments directory
+ATTACHMENTS_DIR = Path.home() / ".sidedesk" / "attachments"
+ATTACHMENTS_DIR.mkdir(parents=True, exist_ok=True)
+
+
+# ---------------------------------------------------------------------------
+# File Attachments
+# ---------------------------------------------------------------------------
+
+@app.post("/attachments")
+async def upload_attachments(request: Request):
+    """Upload one or more files via multipart form data."""
+    form = await request.form()
+    files = []
+    for key in form:
+        upload = form[key]
+        if not hasattr(upload, "read"):
+            continue
+        file_id = uuid.uuid4().hex[:8]
+        filename = upload.filename or "unnamed"
+        file_dir = ATTACHMENTS_DIR / file_id
+        file_dir.mkdir(parents=True, exist_ok=True)
+        file_path = file_dir / filename
+        content = await upload.read()
+        file_path.write_bytes(content)
+        mime_type = upload.content_type or mimetypes.guess_type(filename)[0] or "application/octet-stream"
+        files.append({
+            "id": file_id,
+            "filename": filename,
+            "url": f"/attachments/{file_id}/{filename}",
+            "size": len(content),
+            "mime_type": mime_type,
+        })
+    if not files:
+        raise HTTPException(status_code=400, detail="No files uploaded")
+    return {"files": files}
+
+
+@app.get("/attachments/{file_id}/{filename}")
+async def serve_attachment(file_id: str, filename: str):
+    """Serve an uploaded attachment file."""
+    file_path = ATTACHMENTS_DIR / file_id / filename
+    if not file_path.exists() or not file_path.is_file():
+        raise HTTPException(status_code=404, detail="File not found")
+    mime_type = mimetypes.guess_type(filename)[0] or "application/octet-stream"
+    return FileResponse(str(file_path), media_type=mime_type, filename=filename)
 
 
 # ---------------------------------------------------------------------------
@@ -155,6 +204,18 @@ async def session_start(request: Request):
     if "error" in result:
         raise HTTPException(status_code=409 if "already" in result["error"].lower() else 500, detail=result["error"])
     await ws_manager.broadcast("call.started", result)
+    return result
+
+
+@app.post("/session/join")
+async def session_join(request: Request):
+    """Join an existing session — returns a user token for the current room."""
+    if not bridge.session:
+        raise HTTPException(status_code=404, detail="No active session to join")
+
+    result = bridge.generate_user_token()
+    if "error" in result:
+        raise HTTPException(status_code=500, detail=result["error"])
     return result
 
 
@@ -394,6 +455,7 @@ async def create_message(request: Request):
     body = await request.json()
     text = body.get("text", "")
     reply_to = body.get("reply_to")
+    attachment_ids = body.get("attachment_ids", [])
 
     if not text:
         raise HTTPException(status_code=400, detail="text is required")
@@ -406,10 +468,30 @@ async def create_message(request: Request):
             thread_id = parent.thread_id
             storage.insert_reply(reply_to, text)
 
+    # Build attachment metadata from uploaded file IDs
+    attachments = []
+    for aid in attachment_ids:
+        aid_dir = ATTACHMENTS_DIR / aid
+        if aid_dir.exists() and aid_dir.is_dir():
+            for fp in aid_dir.iterdir():
+                if fp.is_file():
+                    mime_type = mimetypes.guess_type(fp.name)[0] or "application/octet-stream"
+                    attachments.append({
+                        "id": aid,
+                        "filename": fp.name,
+                        "size": fp.stat().st_size,
+                        "mime_type": mime_type,
+                    })
+                    break
+
+    data = {"message": text}
+    if attachments:
+        data["attachments"] = attachments
+
     msg = storage.insert_message(
         type="text",
         title="Reply",
-        data={"message": text},
+        data=data,
         sender="You",
         status="sent",
         thread_id=thread_id,

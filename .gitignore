@@ -7,5 +7,17 @@ __pycache__/
 # Environment
 .env
 
+# Apple Push keys
+*.p8
+
+# Local data
+.sidedesk/
+
 # OS
 .DS_Store
+
+# Testing artifacts
+Testing/
+
+# Project-specific Claude instructions
+CLAUDE.md

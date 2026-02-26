@@ -12,6 +12,7 @@ import os
 import struct
 import time
 from dataclasses import dataclass
+from pathlib import Path
 
 from livekit import api, rtc
 
@@ -40,7 +41,8 @@ class SidedeskBridge:
         self.session: SessionInfo | None = None
         self.desk = DeskState()
         self.apns = APNsSender()
-        self._device_token: str | None = None
+        self._token_path = Path.home() / ".sidedesk" / "device_token"
+        self._device_token: str | None = self._load_device_token()
 
         # Pending text-and-ask responses
         self._pending_text_replies: dict[str, asyncio.Future] = {}
@@ -51,8 +53,19 @@ class SidedeskBridge:
 
     # -- Device token management (set by iOS app via registration) --
 
+    def _load_device_token(self) -> str | None:
+        if self._token_path.exists():
+            token = self._token_path.read_text().strip()
+            if token:
+                print(f"[Bridge] Loaded persisted device token: {token[:20]}...")
+                return token
+        return None
+
     def set_device_token(self, token: str) -> None:
         self._device_token = token
+        self._token_path.parent.mkdir(parents=True, exist_ok=True)
+        self._token_path.write_text(token)
+        print(f"[Bridge] Device token persisted to {self._token_path}")
 
     # -- Session lifecycle --
 
@@ -159,6 +172,25 @@ class SidedeskBridge:
             "message": "Calling Sebastian...",
         }
 
+    def generate_user_token(self) -> dict:
+        """Generate a fresh user token for the current session."""
+        if not self.session:
+            return {"error": "No active session"}
+
+        user_token = (
+            api.AccessToken(api_key=self.livekit_api_key, api_secret=self.livekit_api_secret)
+            .with_identity("sebastian")
+            .with_grants(api.VideoGrants(room_join=True, room=self.session.room_name))
+            .to_jwt()
+        )
+
+        return {
+            "success": True,
+            "room_name": self.session.room_name,
+            "user_token": user_token,
+            "livekit_url": self.livekit_url,
+        }
+
     async def end_session(self) -> dict:
         """Disconnect from the room and clean up."""
         if not self.session:
@@ -257,6 +289,16 @@ class SidedeskBridge:
     async def text_and_ask(self, message: str, timeout: float = 300.0) -> str:
         """Send push notification and wait for typed reply from app."""
         reply_id = f"reply-{int(time.time())}"
+
+        # Push the question to the inbox so web clients see it and can reply
+        if self.storage and self.ws_manager:
+            msg = self.storage.insert_message(
+                type="text",
+                title="Question",
+                data={"body": message, "reply_id": reply_id, "style": "callout"},
+                sender="Sidedesk Agent",
+            )
+            await self.ws_manager.broadcast("message.new", msg.to_dict())
 
         # Send notification with reply_id
         if self._device_token:

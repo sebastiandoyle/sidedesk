@@ -14,9 +14,9 @@ class APNsSender:
 
     def __init__(self) -> None:
         self.key_id = os.getenv("APNS_KEY_ID", "")
-        self.team_id = os.getenv("APNS_TEAM_ID", "7277AB8379")
+        self.team_id = os.getenv("APNS_TEAM_ID", "")
         self.key_path = os.getenv("APNS_KEY_PATH", "")
-        self.bundle_id = os.getenv("APNS_BUNDLE_ID", "com.sebastiandoyle.sidedesk")
+        self.bundle_id = os.getenv("APNS_BUNDLE_ID", "")
         self.use_sandbox = os.getenv("APNS_USE_SANDBOX", "true").lower() == "true"
         self._token: str | None = None
         self._token_expiry: float = 0
